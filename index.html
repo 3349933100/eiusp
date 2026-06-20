@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>校园个人碳足迹计算器</title>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: "Microsoft Yahei", system-ui, sans-serif;
+        }
+        body {
+            background: #f0f5f9;
+            padding: 20px 15px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        .container {
+            background: #fff;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 12px #dde3ec;
+        }
+        h1 {
+            text-align: center;
+            color: #2c5c97;
+            margin-bottom: 30px;
+            font-size: 24px;
+        }
+        .form-item {
+            margin-bottom: 18px;
+        }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            color: #333;
+            font-weight: 500;
+        }
+        input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e0;
+            border-radius: 6px;
+            font-size: 16px;
+            transition: border 0.2s;
+        }
+        input:focus {
+            outline: none;
+            border-color: #2c5c97;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #2c5c97;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            font-size: 17px;
+            margin: 10px 0;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #234a79;
+        }
+        .result-box {
+            margin-top: 25px;
+            padding: 20px;
+            background: #e8f2fc;
+            border-radius: 8px;
+        }
+        .chart-box {
+            margin-top: 30px;
+            height: 400px;
+        }
+        .report {
+            margin-top: 20px;
+            white-space: pre-line;
+            padding: 15px;
+            background: #f7fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            line-height: 1.6;
+        }
+        .tip {
+            font-size: 13px;
+            color: #666;
+            margin-top: 4px;
+        }
+        .total-text {
+            font-size: 18px;
+            margin: 12px 0;
+        }
+        /* 移动端适配 */
+        @media screen and (max-width: 600px) {
+            .container {
+                padding: 20px 15px;
+            }
+            h1 {
+                font-size: 20px;
+            }
+            .chart-box {
+                height: 320px;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>校园个人生活碳足迹计算工具</h1>
+    <div class="form-box">
+        <div class="form-item">
+            <label>年总用电量（kWh）</label>
+            <input type="number" id="elec" min="0" placeholder="例：300">
+            <div class="tip">宿舍/家用全年总耗电，无则填0</div>
+        </div>
+        <div class="form-item">
+            <label>年天然气使用量（m³）</label>
+            <input type="number" id="gas" min="0" placeholder="例：20">
+            <div class="tip">使用燃气做饭才填写，校园宿舍无燃气填0</div>
+        </div>
+        <div class="form-item">
+            <label>年生活用水量（吨）</label>
+            <input type="number" id="water" min="0" placeholder="例：80">
+            <div class="tip">洗漱、洗衣、洗澡全年用水量</div>
+        </div>
+        <div class="form-item">
+            <label>年私家车行驶里程（km）</label>
+            <input type="number" id="car" min="0" placeholder="例：500">
+            <div class="tip">无私家车、日常公交地铁统一填0</div>
+        </div>
+        <div class="form-item">
+            <label>年度外卖总餐数</label>
+            <input type="number" id="food" min="0" placeholder="例：120">
+            <div class="tip">全年点外卖、速食打包总份数</div>
+        </div>
+        <div class="form-item">
+            <label>年生活垃圾总重量（吨）</label>
+            <input type="number" step="0.01" id="garbage" min="0" placeholder="例：0.3">
+            <div class="tip">日常塑料、纸质厨余垃圾总重量</div>
+        </div>
+        <button onclick="calcCarbon()">一键计算碳足迹</button>
+    </div>
+
+    <div class="result-box" id="resultBox" style="display:none">
+        <h3>核算结果</h3>
+        <p class="total-text" id="totalCarbon"></p>
+        <div class="chart-box">
+            <canvas id="carbonChart"></canvas>
+        </div>
+        <button onclick="exportReport()">生成并展示报告</button>
+        <button onclick="downloadReport()" style="background:#369250">下载TXT报告文件</button>
+        <div class="report" id="reportBox"></div>
+    </div>
+</div>
+
+<script>
+    // 内置国标/IPCC排放因子数据库
+    const EF = {
+        elec: 0.000581,    // tCO₂/kWh 电网平均排放因子
+        gas: 0.00216,      // tCO₂/m³ 天然气燃烧排放
+        water: 0.00027,    // tCO₂/吨 自来水处理输送排放
+        car: 0.000239,     // tCO₂/km 小型汽油私家车均值
+        food: 0.0008,      // tCO₂/单份外卖餐饮
+        garbage: 0.42      // tCO₂/吨 生活垃圾填埋排放
+    };
+    let chartIns = null;
+    window.carbonData = null;
+
+    function calcCarbon() {
+        // 获取输入并限制最小值0
+        const elec = Math.max(0, Number(document.getElementById('elec').value) || 0);
+        const gas = Math.max(0, Number(document.getElementById('gas').value) || 0);
+        const water = Math.max(0, Number(document.getElementById('water').value) || 0);
+        const car = Math.max(0, Number(document.getElementById('car').value) || 0);
+        const food = Math.max(0, Number(document.getElementById('food').value) || 0);
+        const garbage = Math.max(0, Number(document.getElementById('garbage').value) || 0);
+
+        // 判断是否全部为0
+        const allZero = elec === 0 && gas === 0 && water === 0 && car === 0 && food === 0 && garbage === 0;
+        if (allZero) {
+            alert("请至少填写一项生活消耗数据后再计算！");
+            return;
+        }
+
+        // 分项碳排放计算
+        const eElec = elec * EF.elec;
+        const eGas = gas * EF.gas;
+        const eWater = water * EF.water;
+        const eCar = car * EF.car;
+        const eFood = food * EF.food;
+        const eGarbage = garbage * EF.garbage;
+        const total = eElec + eGas + eWater + eCar + eFood + eGarbage;
+
+        // 展示结果区域
+        document.getElementById('resultBox').style.display = 'block';
+        document.getElementById('totalCarbon').innerHTML =
+            `您年度总碳足迹：<strong style="color:#c0392b;font-size:20px">${total.toFixed(4)} 吨 CO₂</strong>`;
+
+        // 销毁旧图表，渲染新饼图
+        const ctx = document.getElementById('carbonChart').getContext('2d');
+        if (chartIns) chartIns.destroy();
+        chartIns = new Chart(ctx, {
+            type: 'pie',
+            data: {
+                labels: ["用电排放", "燃气排放", "用水排放", "通勤车辆", "餐饮外卖", "生活垃圾"],
+                datasets: [{
+                    data: [eElec, eGas, eWater, eCar, eFood, eGarbage],
+                    backgroundColor: ["#4e79a7", "#f28e2c", "#e15759", "#76b7b2", "#59a14f", "#edc949"],
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: "各分项碳排放占比分布",
+                        font: { size: 16 },
+                        padding: { bottom: 15 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function (item) {
+                                const val = item.raw.toFixed(4);
+                                const rate = ((item.raw / total) * 100).toFixed(2);
+                                return `${item.label}：${val} tCO₂ (${rate}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // 全局存储核算数据
+        window.carbonData = {
+            eElec, eGas, eWater, eCar, eFood, eGarbage, total,
+            elec, gas, water, car, food, garbage
+        };
+        // 清空上次报告
+        document.getElementById('reportBox').innerText = "";
+    }
+
+    // 生成文本报告展示在页面
+    function exportReport() {
+        if (!window.carbonData) {
+            alert("请先完成碳足迹计算！");
+            return;
+        }
+        const d = window.carbonData;
+        const date = new Date().toLocaleString();
+        const reportText = `===== 校园个人碳足迹核算报告 =====
+核算时间：${date}
+核算依据：IPCC第六次评估报告、居民生活碳排放核算技术导则
+
+一、基础活动消耗数据
+年用电量：${d.elec} kWh
+年天然气用量：${d.gas} m³
+年生活用水量：${d.water} 吨
+私家车年行驶里程：${d.car} km
+年度外卖总餐数：${d.food} 份
+年生活垃圾总量：${d.garbage} 吨
+
+二、分项碳排放明细（单位：吨CO₂）
+1. 用电碳排放：${d.eElec.toFixed(4)}
+2. 天然气碳排放：${d.eGas.toFixed(4)}
+3. 生活用水碳排放：${d.eWater.toFixed(4)}
+4. 私家车通勤碳排放：${d.eCar.toFixed(4)}
+5. 外卖餐饮碳排放：${d.eFood.toFixed(4)}
+6. 生活垃圾碳排放：${d.eGarbage.toFixed(4)}
+
+三、核算汇总
+年度个人总碳足迹：${d.total.toFixed(4)} 吨 CO₂
+
+四、低碳减排建议
+1. 节约宿舍用电：随手关灯、减少充电器空载耗电
+2. 减少外卖点餐，优先食堂堂食，降低包装碳排放
+3. 短途出行选择步行、共享单车、公交，少开私家车
+4. 垃圾分类回收，减少填埋垃圾产生温室气体
+5. 缩短洗浴时长，降低水资源消耗与水处理碳排放`;
+
+        document.getElementById('reportBox').innerText = reportText;
+    }
+
+    // 下载报告为本地txt文件
+    function downloadReport() {
+        if (!window.carbonData) {
+            alert("请先完成碳足迹计算并生成报告！");
+            return;
+        }
+        exportReport();
+        const content = document.getElementById('reportBox').innerText;
+        const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `校园碳足迹报告_${new Date().toLocaleDateString()}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+</script>
+</body>
+</html>
